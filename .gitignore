@@ -1,0 +1,35 @@
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ipynb_checkpoints/
+.vscode/
+
+# LaTeX build files. The report PDF is kept.
+*.aux
+*.bbl
+*.bcf
+*.blg
+*.dvi
+*.fdb_latexmk
+*.fls
+*.lof
+*.log
+*.lot
+*.nav
+*.out
+*.run.xml
+*.snm
+*.synctex.gz
+*.synctex(busy)
+*.toc
+*.xdv
+_minted*/
+
+# Data and results are not in the repository.
+# real_data.py downloads the market data into data/real_cache/.
+# main.var_experiment writes the results into outputs/coursework/.
+data/
+outputs/
+
+# The build writes report.pdf to the project root. This copy is not current.
+reports/report.pdf

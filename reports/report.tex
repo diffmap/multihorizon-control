@@ -1,0 +1,800 @@
+\documentclass[11pt]{article}
+\usepackage{qmreport}
+
+\usepackage{needspace}
+\usetikzlibrary{arrows.meta}
+\qmproject{Quantitative Finance}
+\qmtitle{Spectral Risk and Portfolio Tracking}
+\qmsubtitle{Model predictive control of factor exposures across investment horizons}
+\qmsubject{Control engineering}
+
+\begin{document}
+\qmmaketitle
+
+\begin{abstract}
+An investor can accept larger short-term fluctuations in exchange for lower long-term risk.
+We study how a portfolio controller can express this preference and limit exposure error as its target changes.
+A vector autoregression (VAR) estimates the covariance of cumulative returns at each horizon.
+A quadratic utility converts these estimates into a target allocation.
+A model predictive controller (MPC) trades toward a smoothed reference while accounting for transaction costs and relative returns.
+We prove a tracking bound that depends on the observed movement of the reference.
+We also derive a mean-square bound for smoothed relative returns under conditional moment assumptions.
+Across 58 decisions, the mean exposure error was $0.265$ and its mean bound was $0.462$.
+Estimated variance ratios differed by less than one percentage point across the three horizons.
+\end{abstract}
+
+\section{Introduction}
+
+Consider two factors with the same daily variance. Shocks to one factor persist, while shocks to the other tend to reverse.
+An investor who holds these exposures for a year faces different risks even when their one-day risks coincide.
+The allocation problem therefore depends on how returns accumulate and how much the investor values each horizon.
+
+We separate three decisions. The investor specifies how to weight variance at 63, 252 and 756 trading days.
+The controller computes a target from these weights and limits how far the reference moves at each rebalance.
+It then chooses a trade under a hard constraint on the distance to that reference.
+The fixed benchmark measures performance throughout.
+Appendix~\ref{sec:options} describes how option prices could inform the horizon weights.
+
+The portfolio changes its exposures every 21 trading days. Its trades do not change the market process.
+We therefore analyze exposure tracking, smoothed returns and market dynamics separately.
+Relative wealth accumulates gains and losses even when the portfolio tracks its reference exactly.
+
+The spectral construction follows frequency-specific portfolio analysis by Chaudhuri
+and Lo \cite{chaudhuri_lo}. General MPC stability results often use terminal costs and
+invariant terminal sets \cite{mayne}. This paper uses a simpler contraction constraint
+because the controlled allocation state has the direct transition
+$w_{k+1}=\bar w_k$. The portfolio formulation also relates to multi-period portfolio
+optimization with control policies \cite{calafiore}.
+
+\Needspace{8\baselineskip}
+\section{Control objective and plant}
+
+\subsection{Portfolio and benchmark proxies}
+
+Let $f_t\in\mathbb R^6$ contain the daily Mkt-RF, SMB, HML, RMW, CMA, and Mom returns.
+Let $r_{f,t}$ denote RF. At decision $k$, $w_k$ denotes the incoming weights.
+The trade $u_k$ sets the target $\bar w_k=w_k+u_k$.
+The controller holds this target on days $t=kB+1,\ldots,(k+1)B$, with $B=21$.
+The gross portfolio and benchmark returns before costs satisfy
+\begin{align}
+ 1+r^p_t &= 1+r_{f,t}+\bar w_k^{\mathsf T}f_t, \\
+ 1+r^b_t &= 1+r_{f,t}+b^{\mathsf T}f_t,\qquad b=0.60\,e_1, \\
+ \bar w_k&\in\mathcal W=\{v\geq0:\mathbf1^{\mathsf T}v\leq L\},\qquad L\leq1 .
+\end{align}
+Here $e_1$ selects the market factor. The default budget is $L=1$.
+RF is the one-month Treasury bill proxy from the French Data Library \cite{french}.
+Since Mkt-RF equals the market return minus RF, the benchmark resets daily to
+\[
+ r^b_t=r_{f,t}+0.60(r^{\rm market}_t-r_{f,t})
+       =0.60r^{\rm market}_t+0.40r_{f,t}.
+\]
+This proxy excludes the duration risk of longer bonds. It requires no separate bond series.
+The spread factors represent long-short returns. Their coefficients do not specify funded holdings, margin or gross exposure.
+The benchmark measures performance and anchors the reference. The controller can select a different allocation.
+
+Define one-way turnover from the change $\Delta w_k=u_k=\bar w_k-w_k$ as
+\begin{equation}
+ \tau_k=\frac12\left(\lVert\Delta w_k\rVert_1+
+ \left|\mathbf 1^{\mathsf T}\Delta w_k\right|\right).
+\end{equation}
+The transaction-cost rate is $c=10/10{,}000$. The controller deducts $c\tau_k$ from
+portfolio wealth at the start of the block. It does not charge the benchmark.
+
+\subsection{Controlled and exogenous states}
+
+The portfolio state at a rebalance is
+\begin{equation}
+ x_k=\begin{bmatrix}q_k&m_k&w_k^{\mathsf T}\end{bmatrix}^{\mathsf T},
+ \qquad q_k=\log(W^p_k/W^b_k),
+\end{equation}
+where $q_k$ is log wealth relative to the benchmark. The state $m_k$ is the exponentially weighted moving average (EWMA) of
+21-day relative log returns. For daily relative log return
+$\ell_t=\log(1+r^p_t)-\log(1+r^b_t)$, let $D_k$ be its block sum, including transaction
+cost. For positive gross returns the exact input to the wealth and EWMA updates is
+\begin{equation}
+ D_k=\log(1-c\tau_k)+\sum_{i=1}^B \ell_{kB+i}.
+\end{equation}
+The portfolio transition is
+\begin{align}
+ q_{k+1}&=q_k+D_k, \\
+ m_{k+1}&=\rho m_k+(1-\rho)D_k,
+ &\rho&=2^{-21/63}, \\
+ w_{k+1}&=w_k+u_k=\bar w_k.
+\end{align}
+The portfolio controller uses $m_k$ and $w_k$. It does not use $q_k$ in its objective.
+The level $q_k$ is therefore an output and an integrator, not a regulated state.
+
+The return process is modelled separately. Let $z_t=[r_{f,t},f_t^{\mathsf T}]^{\mathsf T}$,
+and let $\xi_t$ stack the latest VAR lags. The fitted companion model is
+\begin{equation}
+ \xi_{t+1}=F\xi_t+g+G\varepsilon_{t+1},
+ \qquad z_t=C\xi_t,
+ \qquad \varepsilon_t\sim(0,\Omega).
+\end{equation}
+The matrix $C$ selects the newest return vector. The matrix $G=C^{\mathsf T}$
+inserts a joint shock into the first lag. The intercept $g$ has zeros below that lag.
+For a fixed fit, the simulator draws independent centered residual vectors with replacement.
+The fitted innovation covariance estimates $\Omega$. The portfolio cannot change $F$ or the shocks.
+
+\subsection{Stochastic transition at a decision}
+Let $H_k$ store the trailing observations in chronological order.
+The estimator chooses a stable VAR from $H_k$ and holds its parameters fixed within the forecast.
+For $1\le i\le B$, iteration of the daily recursion gives
+\begin{equation}
+ \xi_{kB+i}=F_k^i\xi_{kB}
+ +\sum_{\ell=1}^i F_k^{i-\ell}(g_k+G\varepsilon_{kB+\ell}).
+\end{equation}
+Collect the projected returns $C\xi_{kB+i}$ as $Y_k$.
+Use $Y_k$ in $D_k$ and append it to $H_k$, dropping the oldest $B$ rows.
+These operations define a transition $T_k$ for
+$\chi_k= (w_k,m_k,q_k,\xi_{kB},H_k,r_k)$.
+The state $r_k$ stores the current exposure reference.
+Section~\ref{sec:equilibrium} defines its deterministic update from $r_k$ and $H_k$ before the trade.
+For a measurable set $\mathcal A$, the fitted transition probability is
+\begin{equation}
+ \widehat K_k(\mathcal A\mid \chi_k,u_k)=
+ \int \mathbf1_{\mathcal A}\bigl(T_k(\chi_k,u_k,\epsilon)\bigr)
+ \,d\widehat P_{H_k}^{\otimes B}(\epsilon).
+\end{equation}
+Here $\widehat P_{H_k}$ is the empirical law of one centered residual vector.
+The lag state alone suffices for a fixed VAR. Rolling refits also require the estimation window.
+The observed return block replaces the simulated block during execution.
+This model defines a Markov transition conditional on the decision date and known schedule.
+It makes no claim that market data follow this law.
+
+Figure~\ref{fig:loop} shows the timing of the reference update and the trade.
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,font=\small\sffamily,
+ block/.style={draw=qmaccent,fill=qmpanel,rounded corners=2pt,align=center,
+ text width=4.1cm,minimum height=1.34cm,inner sep=3pt},
+ flow/.style={-{Latex[length=2mm]},thick,draw=qmaccent}]
+ \node[block] (history) at (0,0) {\textbf{Return history}\\RF and six factors};
+ \node[block] (fit) at (5.65,0) {\textbf{Rolling VAR}\\Scenarios and covariances};
+ \node[block] (ref) at (11.3,0) {\textbf{Reference update}\\Optimize $v_k^\star$, smooth to $r_{k+1}$};
+ \node[block,fill=teal!6,draw=teal!75!black] (mpc) at (11.3,-2.6)
+ {\textbf{Constrained MPC}\\Plan three blocks};
+ \node[block,fill=teal!6,draw=teal!75!black] (trade) at (5.65,-2.6)
+ {\textbf{Execute first trade}\\Hold $\bar w_k$ for 21 days};
+ \node[block,fill=teal!6,draw=teal!75!black] (state) at (0,-2.6)
+ {\textbf{Observe returns}\\Update $m$, $w$ and wealth};
+ \draw[flow] (history) -- (fit);
+ \draw[flow] (fit) -- (ref);
+ \draw[flow] (ref) -- node[right] {$r_k,r_{k+1}$} (mpc);
+ \draw[flow] (fit.south) -- ++(0,-0.61) -| ([xshift=-1.55cm]mpc.north);
+ \node[font=\footnotesize\sffamily] at (7.75,-1.04) {Paths and band risk};
+ \draw[flow] (mpc) -- (trade);
+ \draw[flow] (trade) -- (state);
+ \draw[flow] (state) -- node[right] {$Y_k$} (history);
+ \draw[flow] (state.south) -- ++(0,-0.55) -| (mpc.south);
+ \node[fill=white,inner sep=2pt] at (5.65,-3.82) {Next decision $\quad m_{k+1},w_{k+1}$};
+\end{tikzpicture}
+\caption{Feedback at each rebalance. The observed block updates the return history and portfolio state.
+Relative wealth records performance. Only the weights and EWMA feed back from the portfolio.}
+\label{fig:loop}
+\end{figure}
+
+\section{Spectral risk model}
+
+For a stable VAR, the transfer matrix and spectral density are
+\begin{equation}
+ H(\omega)=\left(I-\sum_{j=1}^{p}A_je^{-i\omega j}\right)^{-1},
+ \qquad
+ S(\omega)=\frac{1}{2\pi}H(\omega)\Omega H(\omega)^*.
+\end{equation}
+Kim studies spectral factor models for short- and long-horizon portfolio risk and
+dynamic portfolio design \cite{kim}.
+The diagonal entries describe series power. The off-diagonal entries describe
+cross-spectral dependence. The period bands are 2--5, 6--21, 22--63, 64--252, and at
+least 253 trading days.
+
+For a 21-day block, define the accumulation filter
+\begin{equation}
+ G_{21}(\omega)=\left|\sum_{j=0}^{20}e^{-i\omega j}\right|^2.
+\end{equation}
+For a frequency band $\mathcal I$, its block covariance is
+\begin{equation}
+ Q_{\mathcal I}=\int_{\omega\in\mathcal I}S(\omega)G_{21}(\omega)\,d\omega.
+\end{equation}
+Each $Q_{\mathcal I}$ includes RF and all six factors. With augmented exposure
+$a(w)=[1,w^{\mathsf T}]^{\mathsf T}$, band variance is
+\begin{equation}
+ V_{\mathcal I}(w)=a(w)^{\mathsf T}Q_{\mathcal I}a(w).
+\end{equation}
+The matrices are positive semidefinite when the VAR is stable and $\Omega\succeq0$.
+The implementation uses numerical frequency quadrature, which can introduce small
+rounding errors.
+
+A frequency band selects oscillations. A holding horizon changes the accumulation filter.
+Replace 21 by $T$ in the filter and sum over the bands to obtain $Q_T$.
+The code assigns frequencies by rounded period and includes zero frequency in the slowest band.
+For a complete partition, $a(v)^{\mathsf T}Q_Ta(v)$ estimates the stationary variance
+of the sum of $T$ simple returns at constant exposure $v$.
+The conditional variance given the current lags generally differs.
+Numerical integration can lose accuracy near a narrow spectral peak.
+
+For example, take a stationary AR(1) process with unit daily variance and autocorrelation $\phi^j$ at lag $j$.
+Each lag contributes $T-j$ pairs to the variance of the sum. Hence
+\begin{equation}
+ \frac{1}{T}\operatorname{Var}\!\left(\sum_{i=1}^T z_i^{\rm AR}\right)
+ =1+2\sum_{j=1}^{T-1}(1-j/T)\phi^j
+ \ \longrightarrow\ \frac{1+\phi}{1-\phi}.
+\end{equation}
+Figure~\ref{fig:ar} illustrates the effect of serial dependence.
+If the joint returns have zero autocovariance at all positive lags, $Q_T/T$ is constant.
+In that case, changing the relative horizon weights at fixed total weight leaves the target unchanged.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/horizons.pdf}
+\caption{An analytical example with equal daily variance. Persistence raises long-horizon variance per day toward 9.
+Reversals lower it toward $1/9$. Both axes use logarithmic scales.}
+\label{fig:ar}
+\end{figure}
+
+\subsection{Equilibrium for a fixed set of estimates}\label{sec:equilibrium}
+
+At decision $k$, let $\hat\mu_k$ denote the sample mean of daily factor returns in $H_k$.
+Choose nonnegative preferences $\lambda_T$ and an anchor coefficient $\gamma>0$.
+For $a(v)=(1,v^{\mathsf T})^{\mathsf T}$, define
+\begin{align}
+ M_k&=\sum_T\lambda_T Q_{T,k}/T
+ =\begin{bmatrix}m_{00}&c_k^{\mathsf T}\\ c_k&S_k\end{bmatrix},\\
+ v_k^\star&=\arg\max_{v\in\mathcal W}
+ \left\{\hat\mu_k^{\mathsf T}v-\tfrac12 a(v)^{\mathsf T}M_k a(v)
+ -\tfrac{\gamma}{2}\|v-b\|_2^2\right\}.
+\end{align}
+Division by $T$ expresses cumulative variance per trading day.
+The RF mean adds a constant. Its covariance with the factors contributes $c_k$.
+A larger $\lambda_T$ increases the penalty for risk at horizon $T$.
+The anchor penalizes deviations from the benchmark even when the sample mean favors a large position.
+
+Set $P_k=S_k+\gamma I$. Each $Q_{T,k}$ is positive semidefinite, so $P_k$ is positive definite.
+Completing the square gives the unique solution
+\begin{equation}
+ y_k=P_k^{-1}(\hat\mu_k+\gamma b-c_k),\qquad
+ v_k^\star=\arg\min_{v\in\mathcal W}(v-y_k)^{\mathsf T}P_k(v-y_k).
+\end{equation}
+If $y_k\in\mathcal W$, then $v_k^\star=y_k$. Otherwise a convex quadratic program computes the projection.
+This step enforces the exposure budget. Section 4 imposes optional variance limits on the planned trades.
+
+Initialize $r_0=b\in\mathcal W$. Before each solve, set
+\begin{equation}
+ h_k=v_k^\star-r_k,\quad
+ s_k=\min\{\alpha,\delta/\|h_k\|_2\},\quad
+ r_{k+1}=r_k+s_k h_k,\quad \delta_k=\|r_{k+1}-r_k\|_2.
+\end{equation}
+Set $s_k=0$ when $h_k=0$. For $0<\alpha\leq1$ and $\delta>0$, convexity preserves feasibility in $\mathcal W$.
+Each move has length at most $\delta$.
+With fixed estimates, the distance to $v^\star$ decreases by $\min\{\alpha\|h_k\|_2,\delta\}$ at each update.
+Thus $v^\star$ is the equilibrium of the reference update for fixed estimates.
+Rolling estimation produces a moving reference.
+
+\Needspace{8\baselineskip}
+\section{Stability-constrained stochastic MPC}
+
+\subsection{Finite-scenario objective}
+
+At rebalance $k$, the fitted VAR generates $S$ return paths over three 21-day blocks.
+Within this section $w_j$ indexes the plan locally, with $w_0$ equal to the incoming allocation.
+Every scenario shares the same planned weights $w_1,w_2,w_3$. This is an open-loop plan
+within each MPC solve. The controller applies only $w_1$, observes the next block, and
+solves again. The future planned weights do not adapt to future scenario observations.
+
+For scenario $s$ and block $j$, let $D_{s,j}$ be cumulative net portfolio log return
+minus cumulative benchmark log return. Include the cost term $\log(1-c\tau_j)$ once in
+the first day. Propagate the scenario EWMA by
+\begin{equation}
+ m_{s,j}=\rho m_{s,j-1}+(1-\rho)D_{s,j},
+ \qquad m_{s,0}=m_k.
+\end{equation}
+The per-block spectral penalty is
+\begin{equation}
+ p_{\mathrm{spec}}(w_j)=\frac{1}{|\mathcal B|}
+ \sum_{\mathcal I\in\mathcal B}
+ \left[\frac{\left(V_{\mathcal I}(w_j)-V_{\mathcal I}(b)\right)_+}
+ {\sum_{\mathcal I\in\mathcal B}V_{\mathcal I}(b)}\right]^2,
+\end{equation}
+Here $(y)_+=\max(0,y)$ and $\mathcal B$ contains the five frequency bands.
+The denominator requires positive total benchmark variance.
+The benchmark $b$ stays fixed when the reference moves.
+
+The controller solves
+\begin{align}
+ \max_{w_1,w_2,w_3}\quad
+ &\frac1S\sum_{s=1}^S\sum_{j=1}^3
+ \left[D_{s,j}-\eta(m^\star-m_{s,j})_+\right]
+ -\lambda_{\rm band}\sum_{j=1}^3p_{\mathrm{spec}}(w_j), \\
+ \text{subject to}\quad
+ &w_j\geq0,\qquad\mathbf1^{\mathsf T}w_j\leq L,
+ \qquad j=1,2,3, \\
+ &\lVert w_1-r_{k+1}\rVert_2
+ \leq\kappa\lVert w_k-r_k\rVert_2+\delta_k,
+ \qquad 0\leq\kappa<1.
+\end{align}
+The implementation uses $m^\star=0$, $\lambda_{\rm band}=1$, $\eta=1$, and $\kappa=0.95$ in the
+displayed configuration. The risk and shortfall terms are soft penalties. The
+contraction inequality is a hard constraint on the action that is executed.
+
+For each requested horizon $T$, the optional variance ratio $\beta_T$ adds
+\begin{equation}
+ a(w_j)^{\mathsf T}Q_Ta(w_j)\leq \beta_T a(b)^{\mathsf T}Q_Ta(b)
+ \qquad (j=1,2,3).
+\end{equation}
+Optional limits impose $\tau_j\leq\tau_{\max}$ and $S^{-1}\sum_s D_{s,1}\geq g_{\min}$.
+The fixed benchmark mode sets $r_k=b$ and $\delta_k=0$ at every decision.
+Let $\mathcal U_k$ include the active constraints and let $J_k$ denote the displayed objective.
+The solver selects one optimal plan if multiple solutions exist.
+\begin{equation}
+ W^\star\in\arg\max_{W\in\mathcal U_k}J_k(W),\qquad
+ \bar w_k=w_1^\star,\qquad u_k=w_1^\star-w_k.
+\end{equation}
+This is an implicit feedback law. The logarithms, turnover and active constraints
+prevent a single linear feedback gain from describing the general solution.
+The optimizer uses a common plan across paths. Only the next solve adapts to observations.
+
+\subsection{Convexity and numerical domain}
+
+Assume benchmark gross returns are positive in every scenario. Assume portfolio gross
+returns after costs are also positive for every feasible scenario and weight. Each
+portfolio log-return term is concave in its weight. The turnover cost term
+$\log(1-c\tau_j)$ is concave on its positive domain. The scenario EWMA is concave in
+the planned weights, so its one-sided shortfall is convex. Each $V_{\mathcal I}$ is convex because
+$Q_{\mathcal I}\succeq0$. Its squared positive excess is convex. Therefore, the complete objective
+is concave. The simplex constraints are convex, and the contraction constraint is a
+convex norm constraint with a constant right-hand side. The resulting maximization has
+a global solution when its feasible set is nonempty and the log domain is valid.
+
+The next reference $r_{k+1}$ satisfies the simplex constraints. It also satisfies the
+contraction inequality. This makes the allocation-only constraint set nonempty. It does
+not by itself guarantee a valid log domain for every sampled return path. A solve must
+reject scenarios or return an error if gross returns become nonpositive.
+
+The solver uses finite numerical tolerances. After the solve, the implementation checks
+the first planned weight. If that weight exceeds the contraction radius because of a
+solver residual, the implementation moves it along the line segment toward the next
+reference. Both endpoints satisfy the simplex constraints, so the correction preserves
+allocation feasibility and enforces the contraction bound up to floating-point error.
+
+The implementation rechecks the explicit constraints after correction to a tolerance of $10^{-6}$.
+A secondary solve minimizes squared deviations from the incoming weights if the primary solver returns no usable plan.
+Its objective value has different units from the growth objective.
+
+\subsection{An analytical controller for a quadratic allocation}
+Choose a feasible candidate $v$ before the next block. Set $d=v-b$ and
+$\bar w_k=b+t d$ with $0\leq t\leq1$. If $d=0$, return $b$.
+The scalar $t$ specifies the fraction invested in the candidate.
+For scenario $s$, let $p_s=d^{\mathsf T}\sum_{i=1}^B f_{s,i}$.
+The sum of active simple returns is $t p_s$.
+Approximate the next EWMA error by $h+t l_s$, where
+$h=\rho m_k-m^\star$ and $l_s=(1-\rho)p_s$.
+Use a symmetric tracking loss and a quadratic trading cost with $R>0$.
+With bars denoting scenario averages, the one-block problem is
+\begin{equation}
+ \min_t\quad -t\bar p+\frac{\eta}{2}\overline{(h+t l_s)^2}
+ +\frac R2\|b+t d-w_k\|_2^2.
+\end{equation}
+This design replaces the logarithmic objective, soft band penalties and proportional cost.
+It retains the hard horizon limits. Execution still charges the proportional cost.
+
+For a fixed benchmark reference, contraction requires
+$t\leq\kappa\|w_k-b\|_2/\|d\|_2$.
+Let $x=a(b)$ and $y=[0,d^{\mathsf T}]^{\mathsf T}$.
+For each $\beta_T\geq1$, define
+\begin{equation}
+ A_T=y^{\mathsf T}Q_Ty,\quad H_T=y^{\mathsf T}Q_Tx,\quad
+ S_T=(\beta_T-1)x^{\mathsf T}Q_Tx.
+\end{equation}
+The variance constraint becomes $A_Tt^2+2H_Tt\leq S_T$.
+For $A_T>0$ its positive-side endpoint is
+$t_T=(\sqrt{H_T^2+A_TS_T}-H_T)/A_T$.
+If $A_T=0$, positive semidefiniteness gives $H_T=0$ and the cap is redundant.
+Let $t_{\max}$ be the minimum of one, the contraction cap and all finite $t_T$.
+Both endpoints belong to the simplex. The feasible interval contains zero.
+
+Differentiation gives curvature $R\|d\|_2^2+\eta\overline{l_s^2}>0$.
+Clipping the stationary point to the interval gives the unique scalar solution
+\begin{equation}
+ \boxed{\displaystyle
+ t^\star=\left[
+ \frac{\bar p+R d^{\mathsf T}(w_k-b)-\eta h\bar l}
+ {R\|d\|_2^2+\eta\overline{l_s^2}}
+ \right]_{0}^{t_{\max}},\qquad u_k=b+t^\star d-w_k .}
+\end{equation}
+Here $[x]_0^a=\min(a,\max(0,x))$.
+The formula is exact for this restricted objective. The caller supplies the candidate.
+The implementation excludes a binding turnover cap and a growth floor.
+At $w_k=b$ the contraction cap forces $t^\star=0$ regardless of the forecast.
+
+\Needspace{8\baselineskip}
+\section{Closed-loop stability}
+
+\subsection{Feedback and exposure contraction}
+Let $H_k$ contain the trailing observations at decision $k$. The estimator fits
+$\theta_k$ from $H_k$. The companion vector $\xi_{kB}$ stores the latest lags,
+with $B=21$ trading days per block. The policy also uses the reference update
+and scenario draws $\omega_k$. With $Y_k$ the next observed block, the loop is
+\begin{align}
+ \bar w_k&=\pi_N(w_k,m_k,\xi_{kB},H_k,r_k,r_{k+1},\omega_k),&
+ u_k&=\bar w_k-w_k,\\
+ D_k&=D(w_k,\bar w_k,Y_k),&
+ H_{k+1}&=\operatorname{shift}(H_k,Y_k),\\
+ w_{k+1}&=\bar w_k,& m_{k+1}&=\rho m_k+(1-\rho)D_k.
+\end{align}
+With $\omega_k$ fixed, the closed-loop kernel is
+$\widehat K_k(\mathcal A\mid\chi_k,\pi_N(\cdot)-w_k)$.
+For a randomized policy, average this expression over the simulation draws.
+The simulated shocks must be independent of future innovations conditional on the observed history.
+The shift retains the newest observations and updates the lags.
+The rolling window supplies the information that the next refit needs.
+Let $\mathcal F_k$ contain the history, the simulation draws and the selected
+action before observation of $Y_k$. All conditional moments below use this information.
+
+Write $d_k=\|w_k-r_k\|_2$. Here $r_k$ denotes the exposure reference. Each successful action satisfies $d_{k+1}\leq\kappa d_k+\delta_k$.
+\paragraph{Tracking bound}
+Repeated substitution gives
+\begin{equation}
+ \label{eq:track}
+ d_k\leq\kappa^k d_0+\sum_{i=0}^{k-1}\kappa^{k-1-i}\delta_i
+ \leq\kappa^k d_0+\delta\frac{1-\kappa^k}{1-\kappa}.
+\end{equation}
+If the estimates stay fixed, $\delta_k\to0$. The weighted sum of movements then tends to zero.
+Indeed, each finite prefix decays and the tail after index $n$ is bounded by $\sup_{i\ge n}\delta_i/(1-\kappa)$.
+Thus the weights approach $v^\star$ under continued feasibility.
+Persistent changes in the estimates give a tracking bound without convergence to a single allocation.
+For a fixed reference and $\delta=0$, the squared error contracts by $\kappa^2$.
+With $\kappa=0.95$, the distance bound halves within 14 decisions.
+For $r_k=b$, active exposure tends to zero.
+
+\subsection{Mean-square tracking of relative returns}
+Define $e_k=m_k-m^\star$ and $X_k=D_k-m^\star$. The log returns must exist
+and $X_k$ must have a finite second moment. Define
+$\mu_k=\mathbb E[X_k\mid\mathcal F_k]$ and
+$\sigma_k^2=\operatorname{Var}(X_k\mid\mathcal F_k)$.
+These moments include the cost of moving from $w_k$ to $\bar w_k$.
+Expanding the EWMA recursion gives the exact identity
+\begin{equation}
+ \mathbb E[e_{k+1}^2\mid\mathcal F_k]
+ =(\rho e_k+(1-\rho)\mu_k)^2+(1-\rho)^2\sigma_k^2.
+\end{equation}
+The bias term matters even when the daily VAR innovations have zero mean.
+The controller estimates this identity on fresh conditional bootstrap paths after it selects the action.
+
+\paragraph{Proposition}
+Suppose $|\mu_k|\leq b_\mu$ and $\sigma_k\leq s$ almost surely at every decision.
+For deterministic initial error, the root mean square (RMS) satisfies
+\begin{equation}
+ \sqrt{\mathbb E e_k^2}\leq
+ \rho^k|e_0|+(1-\rho^k)b_\mu+
+ s\sqrt{\frac{1-\rho}{1+\rho}(1-\rho^{2k})}.
+\end{equation}
+\emph{Proof.} Write $X_j=\mu_j+\eta_j$. The innovations $\eta_j$ have
+zero conditional mean. For $i<j$, $\eta_i$ belongs to $\mathcal F_j$,
+so $\mathbb E[\eta_i\eta_j]=0$. Expand the recursion to obtain
+\begin{equation}
+ e_k=\rho^ke_0+(1-\rho)\sum_{j=0}^{k-1}\rho^{k-1-j}(\mu_j+\eta_j).
+\end{equation}
+The bias sum including its prefactor has magnitude at most $(1-\rho^k)b_\mu$.
+Orthogonality bounds the variance of the noise sum by
+$(1-\rho)^2s^2\sum_{i=0}^{k-1}\rho^{2i}$.
+The triangle inequality in $L^2$ gives the result, even for adaptive actions.
+Thus the limiting RMS upper bound equals $b_\mu+s\sqrt{(1-\rho)/(1+\rho)}$.
+For the chosen half-life the noise multiplier is approximately $0.339$.
+Smoothing leaves the persistent bias allowance unchanged.
+An RMS bound permits individual excursions above it.
+
+\subsection{Second moments of the return model}
+For a fixed stable fit, center the companion state at
+$(I-F)^{-1}g$ and call the result $x_k$ at block boundaries.
+Assume daily innovations have zero conditional mean and conditional covariance $\Omega$.
+Define
+\begin{equation}
+ A=F^B,\qquad \Omega_B=\sum_{j=0}^{B-1}F^jG\Omega G^{\mathsf T}(F^j)^{\mathsf T}.
+\end{equation}
+The block innovation has covariance $\Omega_B$ by orthogonality.
+Solve $P-A^{\mathsf T}PA=I$ and define $V_k=x_k^{\mathsf T}Px_k$.
+The cross term vanishes under conditional expectation. Hence
+\begin{align}
+ \mathbb E[V_{k+1}\mid\mathcal F_k]
+ &=x_k^{\mathsf T}A^{\mathsf T}PAx_k+\operatorname{tr}(P \Omega_B)
+ \leq a V_k+v,\\
+ a&=\lambda_{\max}(A^{\mathsf T}PA,P)<1,\qquad v=\operatorname{tr}(P \Omega_B).
+\end{align}
+Here $a$ is the largest generalized eigenvalue. Iteration gives
+$\mathbb E V_k\leq a^k V_0+v(1-a^k)/(1-a)$.
+For a fixed fit we also solve $S=ASA^{\mathsf T}+\Omega_B$.
+Since $A^k$ tends to zero, the exact limiting energy is $\operatorname{tr}(PS)$.
+This quantity avoids applying the slowest contraction rate to every disturbance direction.
+
+\paragraph{Rolling fits}
+A separate metric for each fit does not establish stability under switching.
+Use one common $P$ on the uncentered state and retain the block intercept
+$h_k=\sum_{j=0}^{B-1}F_k^jg_k$. Suppose every accepted fit satisfies
+$A_k^{\mathsf T}PA_k\preceq aP$, $\|h_k\|_P\leq h$ and
+$\operatorname{tr}(P\Omega_{B,k})\leq v$, with uniform $a<1$.
+The conditional innovation assumptions must hold for the actual block process.
+Then the conditional energy is at most $(\sqrt{aV_k}+h)^2+v$.
+Set $y_k=\sqrt{\mathbb E V_k}$. Cauchy--Schwarz gives
+$y_{k+1}\leq f(y_k)=\sqrt{(\sqrt a\,y_k+h)^2+v}$.
+The reverse triangle inequality gives a Lipschitz constant of $\sqrt a$ for $f$.
+Iteration of this increasing contraction converges to its unique nonnegative fixed point.
+Solving $y=f(y)$ gives
+\begin{equation}
+ \limsup_k\mathbb E V_k\leq
+ \left(\frac{\sqrt a\, h+\sqrt{h^2+(1-a)v}}{1-a}\right)^2.
+\end{equation}
+The common metric option reports the rate, intercept norm and noise trace for each fit.
+Future uniform limits remain assumptions. The estimator must also produce an admissible fit at each decision.
+
+Adding the squared exposure and EWMA bounds to the market energy bound gives
+practical mean-square boundedness of the three components under their joint assumptions.
+A finite window has bounded expected squared norm if all daily rows have uniformly bounded second moments.
+Relative log wealth satisfies $q_k=q_0+\sum_{j<k}D_j$.
+No term regulates wealth toward a specified level. A narrower result applies when $r_k=b$,
+$\delta=0$, $\|f_t\|_2\leq K$ and both daily gross returns exceed $\ell>0$.
+The mean value theorem and $\tau_k\leq\sqrt6\,\|u_k\|_2$ give
+\begin{equation}
+ |D_k|\leq\left(\frac{BK\kappa}{\ell}
+ +\frac{c\sqrt6(1+\kappa)}{1-c}\right)\kappa^k d_0.
+\end{equation}
+Indeed, $\|u_k\|_2\leq d_k+d_{k+1}$ and $\tau_k\leq1$.
+The geometric series converges. Hence $q_k$ approaches a finite path-dependent limit,
+and $m_k$ approaches zero. This conclusion requires no market prediction accuracy.
+
+\Needspace{8\baselineskip}
+\section{Recursive feasibility and horizon risk}
+\subsection{A supplementary pathwise certificate}
+The stronger pathwise construction assumes $\|\varepsilon_t\|_2\leq E$.
+For the supplied VAR vertices the certificate solves
+$P\succeq I$ and $F_i^{\mathsf T}PF_i\preceq c^2P$, with $0<c<1$.
+Convexity of the induced norm extends contraction to their convex hull.
+Set $l=\max_i\|g_i\|_P+E\|P^{1/2}G\|_2$.
+The daily recursion gives $\|\xi_{t+1}\|_P\leq c\|\xi_t\|_P+l$.
+Thus $R=\max\{\|\xi_0\|_P,l/(1-c)\}$ defines an invariant radius.
+Coordinate $i$ has magnitude at most $R\sqrt{(P^{-1})_{ii}}$.
+The implementation uses these limits to bound both gross returns over the simplex.
+It rejects nonpositive lower limits. Otherwise the extreme log ratios and the maximum
+transaction cost give $|X_k|\leq\bar d$.
+Iteration then gives $|e_k|\leq\rho^k|e_0|+(1-\rho^k)\bar d$.
+The moment result alone does not ensure positive gross returns on every path.
+
+\paragraph{A constructive invariant admissible region}
+One restricted configuration admits an explicit feasible fallback. Fix the reference at
+the benchmark weights $b$, require every horizon budget ratio to be at least one, omit
+the expected-growth floor, and allow one-way turnover of at least one. Let
+$\mathcal W=\{w\geq0:\mathbf1^{\mathsf T}w\leq L\}$, where $b\in\mathcal W$.
+Use the certificate envelope $\lVert \xi\rVert_P\leq R$ and assume each innovation
+satisfies its specified bound. Choose $M\geq\max\{|m_0-m^\star|,\bar d\}$.
+The admissible region consists of $w\in\mathcal W$, $|m-m^\star|\leq M$, the certified
+VAR envelope, and finite rolling windows consistent with that envelope.
+
+Assume positive benchmark variance and valid gross returns on all simulated paths.
+The constant prediction plan $w_j=b$ is feasible at every state in this region.
+Its first exposure error is zero, and its horizon variance equals benchmark variance.
+Turnover between any two exposures in $\mathcal W$ is at most one. The certificate
+ensures positive gross returns and bounds the return after transaction costs.
+The EWMA recursion gives $|e_{k+1}|\leq\rho M+(1-\rho)\bar d\leq M$.
+The common quadratic envelope keeps the VAR state inside its radius. Every accepted
+MPC action also belongs to $\mathcal W$, so the same fallback remains feasible at the
+next decision. This proves recursive action feasibility under the stated envelope.
+
+If the numerical solve fails, the certified fallback applies the benchmark.
+The procedure stops if a new VAR fit fails the certificate.
+This construction does not prove that future fitted models or returns satisfy the
+certificate. Budgets below benchmark variance require a different feasible invariant
+region. The accumulated wealth output remains outside this region.
+
+\subsection{Risk along a changing exposure path}
+Investor preferences can change the risk budget by horizon. Let $w_i$ be the exposure
+held on future day $i$, and let $\Gamma_{ij}$ be the forecast covariance between joint
+return vectors on days $i$ and $j$. Under a linear-return approximation, the cumulative
+portfolio variance through horizon $T$ is
+\begin{equation}
+ R_T(W)=\sum_{i=0}^{T-1}\sum_{j=0}^{T-1}
+ a(w_i)^{\mathsf T}\Gamma_{ij}a(w_j),
+ \qquad a(w_i)=\begin{bmatrix}1\\w_i\end{bmatrix}.
+\end{equation}
+The block covariance matrix formed from $\Gamma_{ij}$ is positive semidefinite. Thus
+$R_T(W)$ is convex in the planned exposure path. A horizon-dependent safety condition
+is
+\begin{equation}
+ R_T(W)\leq b_T(k),\qquad T\in\mathcal H,
+\end{equation}
+where $b_T(k)$ is the allowed variance at horizon $T$ and rebalance $k$. The budgets
+can allow more short-term variance while limiting longer-term variance. Log-return risk
+and transaction-cost randomness require scenario constraints or a nonlinear risk model.
+The covariance expression above uses the stated linear-return approximation.
+
+The implementation applies each variance ratio to a fixed weight over the requested horizon.
+It repeats this check for each planned weight. The full covariance of a changing exposure path remains an extension.
+
+\section{Numerical checks}
+
+We use daily RF and six factors from January 2018 through September 2026.
+Each decision uses the previous 1,000 observations, a fourth-order VAR and eight bootstrap scenarios.
+The controller plans three 21-day blocks and starts with $w_0=0$ and $r_0=b$.
+The 58 decisions span 21 December 2021 to 30 September 2026.
+The final decision has only one day of realized returns.
+
+\paragraph{Exposure tracking}
+The moving reference uses $(\lambda_{63},\lambda_{252},\lambda_{756})=(1,2,4)$,
+$\gamma=0.002$, $\alpha=0.20$, $\delta=0.05$ and $\kappa=0.95$.
+All 58 actions satisfy the tracking constraint.
+Mean reference motion was $0.0198$. The mean market weight was $0.516$ for the reference and $0.463$ for the portfolio.
+Figure~\ref{fig:track} compares the error with the first bound in \eqref{eq:track}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/tracking.pdf}
+\caption{Tracking over 58 decisions. The dashed curve starts at $0.60$ and updates as
+$U_{k+1}=0.95U_k+\delta_k$. The mean bound after trading was $0.462$.
+The mean error was $0.265$. The uniform motion cap alone gives an asymptotic bound of $1$.}
+\label{fig:track}
+\end{figure}
+
+\paragraph{Horizon variance}
+Table~\ref{tab:risk} compares two configurations. The moving reference uses soft horizon preferences.
+A separate run fixes the reference at $b$ and imposes hard variance limits.
+Both runs use the same sample. They differ in both reference and constraints, so the comparison cannot isolate either effect.
+
+\begin{table}[!htbp]
+\centering
+\caption{Mean fitted variance as a percentage of benchmark variance.
+Each decision contributes one ratio at each horizon. Each estimate holds the current exposure constant.
+The final column gives the limit for the fixed run.}
+\label{tab:risk}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Horizon & Moving reference & Fixed reference & Fixed limit\\
+\midrule
+63 days & 70.2\% & 88.3\% & 125\%\\
+252 days & 69.6\% & 88.7\% & 115\%\\
+756 days & 69.3\% & 88.8\% & 105\%\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Only the 756-day limit binds within numerical tolerance in the fixed run.
+Within each run, the mean ratios differ by less than one percentage point.
+This sample gives little evidence that the controller exchanged short-term risk for lower long-term risk.
+
+\paragraph{Size of the stochastic bounds}
+For the fixed run, we replayed 57 complete blocks with 2,048 fresh paths per decision.
+The square root of the average forecast mean square was $0.286\%$.
+The observed RMS error was $0.301\%$ in units of relative log return.
+The largest estimated absolute bias and standard deviation were $0.652\%$ and $2.768\%$.
+These sample maxima give an illustrative RMS limit of $1.590\%$, about 5.3 times the observed RMS.
+They provide no prospective coverage guarantee.
+
+The median ratio of the one-step energy bound to exact conditional energy was $1.64$ across fixed fits.
+The median ratio of $v/(1-a)$ to exact stationary energy was about $6{,}744$.
+The Lyapunov covariance equation therefore gives a more informative long-run estimate for a fixed fit.
+
+\section{Discussion and limitations}
+
+The horizon preferences and anchor coefficient determine the equilibrium for fixed estimates.
+The smoothing fraction and motion cap limit how fast the reference follows that equilibrium.
+The contraction factor controls how fast the controller must approach that reference.
+A smaller value tightens the bound and limits the response to forecasts. A value near one gives more freedom but a slower guaranteed rate. The investor selects this tradeoff before the experiment.
+
+The frequency-band penalties remain soft. They can permit portfolio variance above the
+benchmark in exchange for expected relative growth. The code also supports separate
+hard horizon budgets, but the user must specify each budget ratio. Tighter limits at longer horizons do not force the fitted variance ratios to decrease.
+
+The return model assumes linear VAR dynamics within each rolling window. Independent
+residual resampling removes volatility clustering and residual serial dependence. The
+slowest frequency band has limited empirical support in a 1,000-day window. The model
+does not include parameter uncertainty, market impact, taxes, or funded factor
+replication. Stability of the exposure error remains valid for any return path when the
+contraction constraint is satisfied. The stochastic bound requires uniform conditional moments.
+The supplementary invariant region requires bounded innovations.
+
+The controller holds each allocation for 21 trading days. A continuous trading-rate controller would use
+$\dot w=v$ and a path-dependent covariance functional for time-varying exposures. The
+current fixed-weight spectral covariance does not establish stability for that
+continuous-time extension.
+
+\section{Conclusion}
+
+The controller converts horizon preferences into a reference and uses a three-block optimization to select the trade.
+The quadratic projection gives the target for fixed estimates.
+Only the restricted one-block allocation has a closed-form trade.
+For a fixed reference, exposure error decays geometrically after each feasible action.
+For a moving reference, recorded motion can give a tighter bound than the maximum permitted step.
+
+The tracking inequality does not guarantee future feasibility or convergence of relative wealth.
+The main unresolved control problem is to preserve feasibility when a moving reference competes with hard variance limits.
+Testing that extension requires a joint model of future exposures and returns across the full investment horizon.
+
+\clearpage
+\appendix
+\section{Proposed calibration from option prices}\label{sec:options}
+
+Option prices alone cannot identify an individual investor's preferences.
+A joint model of option prices and realized returns can estimate aggregate risk aversion
+under assumptions about a representative investor \cite{aitlo,jackwerth}.
+We propose the following extension. Both experiments keep the horizon preferences fixed.
+
+At decision $k$, let $x>0$ denote the index level at maturity $T$.
+Let $C_k(K,T)$ denote the price of a European call with strike $K$.
+Assume deterministic interest rates and a smooth, arbitrage-free curve of call prices across strikes.
+With discount factor $B_k(T)$, the risk-neutral density is
+\begin{equation}
+ f^{\mathbb Q}_{k,T}(x)=
+ \frac{1}{D_k(T)}\left.\frac{\partial^2 C_k(K,T)}{\partial K^2}\right|_{K=x}.
+\end{equation}
+Estimate the physical density $f^{\mathbb P}_{k,T}$ for the same index and maturity using information available at decision $k$.
+Where both densities are positive, their ratio gives the pricing kernel conditional on the terminal index level, up to a constant.
+
+Suppose the representative investor's terminal wealth is proportional to $x$ and the pricing kernel is proportional to marginal utility.
+Then $f^{\mathbb Q}_{k,T}(x)/f^{\mathbb P}_{k,T}(x)\propto U_T'(x)$ in units of index wealth.
+Taking the negative logarithmic slope gives local relative risk aversion at the forward level $F_{k,T}$,
+\begin{equation}
+ A_{k,T}=-\left.x\frac{\partial}{\partial x}
+ \log\frac{f^{\mathbb Q}_{k,T}(x)}{f^{\mathbb P}_{k,T}(x)}
+ \right|_{x=F_{k,T}}.
+\end{equation}
+Without these assumptions, the slope describes how the market prices index outcomes.
+It need not measure utility curvature.
+
+We propose a separate rule to translate these slopes into horizon weights.
+Let the investor choose total risk aversion $\Lambda>0$, a baseline exponent $\nu$ and sensitivity $\zeta\geq0$.
+For reference horizon $T_0>0$ and clipping limit $A_{\max}>0$, set
+\begin{equation}
+ g_{k,T}=(T/T_0)^\nu
+ \exp\!\left(\zeta\,\min\{A_{\max},\max\{0,A_{k,T}\}\}\right),
+ \qquad
+ \lambda_{k,T}=\Lambda\frac{g_{k,T}}{\sum_{h\in\mathcal H}g_{k,h}}.
+\end{equation}
+Here $\mathcal H$ contains the selected trading horizons.
+At $\zeta=0$ the investor obtains a power law. A positive $\nu$ favors larger penalties at longer horizons.
+For $\zeta>0$, a higher slope within the clipping range increases that horizon's share, holding other slopes fixed.
+Normalization keeps $\sum_T\lambda_{k,T}=\Lambda$.
+This mapping expresses a design choice. Index options do not identify separate preferences for each factor.
+
+Replace $\lambda_T$ in Section~\ref{sec:equilibrium} with $\lambda_{k,T}$ before computing the reference.
+The positive weights preserve convexity of the projection. The motion cap preserves the tracking bound for feasible actions.
+If $Q_{T,k}/T=\Sigma_k$ for every $T$, then $M_k=\Lambda\Sigma_k$.
+In this case, reallocating the weights across horizons leaves the equilibrium unchanged.
+Sparse strikes and errors in the physical density can distort the slope \cite{jackwerth}.
+We propose retaining the baseline weights when the data cannot support reliable estimates across maturities.
+
+\clearpage
+\begin{thebibliography}{10}
+
+\bibitem{french}
+French, K. R. (2026). \emph{Data Library}. Tuck School of Business, Dartmouth College.
+\url{https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html}.
+
+\bibitem{chaudhuri_lo}
+Chaudhuri, S., and Lo, A. W. (2016). \emph{Spectral Portfolio Theory}. MIT Sloan
+Research Paper No. 5147-16. \url{https://doi.org/10.2139/ssrn.2788999}.
+
+\bibitem{aitlo}
+A\"it-Sahalia, Y., and Lo, A. W. (2000). Nonparametric risk management and implied risk aversion.
+\emph{Journal of Econometrics}, 94(1--2), 9--51.
+\url{https://doi.org/10.1016/S0304-4076(99)00016-0}.
+
+\bibitem{jackwerth}
+Jackwerth, J. C. (2000). Recovering risk aversion from option prices and realized returns.
+\emph{The Review of Financial Studies}, 13(2), 433--451.
+\url{https://doi.org/10.1093/rfs/13.2.433}.
+
+\bibitem{kim}
+Kim, D. (2016). \emph{Spectral factor model and risk analysis} [Master of Engineering
+thesis, Massachusetts Institute of Technology, Department of Electrical Engineering
+and Computer Science]. MIT DSpace. \url{https://hdl.handle.net/1721.1/106115}.
+
+\bibitem{mayne}
+Mayne, D. Q., Rawlings, J. B., Rao, C. V., and Scokaert, P. O. M. (2000). Constrained
+model predictive control: Stability and optimality. \emph{Automatica}, 36(6), 789--814.
+\url{https://doi.org/10.1016/S0005-1098(99)00214-9}.
+
+\bibitem{calafiore}
+Calafiore, G. C. (2008). Multi-period portfolio optimization with linear control
+policies. \emph{Automatica}, 44(10), 2463--2473.
+\url{https://doi.org/10.1016/j.automatica.2008.02.007}.
+
+\end{thebibliography}
+
+\end{document}

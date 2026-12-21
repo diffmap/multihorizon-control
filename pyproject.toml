@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "multihorizon_control"
+version = "0.1.0"
+description = "Multi-horizon spectral portfolio control with model predictive control (MPC)."
+requires-python = ">=3.11"
+
+[tool.setuptools]
+packages = ["multihorizon_control", "main", "utils"]
+package-dir = {multihorizon_control = "src/multihorizon_control", main = "main", utils = "utils"}
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "."]
+markers = ["network: tests that download data from the internet"]
+
+[tool.ruff]
+line-length = 100

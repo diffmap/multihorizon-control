@@ -1,0 +1,18 @@
+name: multihorizon
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - numpy>=2.0
+  - scipy>=1.11
+  - pandas>=2.1
+  # pandas DataFrame.to_latex needs jinja2.
+  - jinja2>=3.1
+  - matplotlib>=3.8
+  # The MPC solvers call cp.CLARABEL.
+  - cvxpy>=1.5
+  - clarabel>=0.6
+  # real_data.py downloads Fama-French files with requests and ETF prices with yfinance.
+  - requests>=2.31
+  - yfinance>=0.2.40
+  - pytest>=8.0
